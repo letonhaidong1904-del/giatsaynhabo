@@ -1,4 +1,4 @@
-var C="giatsay-v1";
+var C="giatsay-v2";
 var FILES=["./","./index.html","./icon.png"];
 self.addEventListener("install",function(e){
   self.skipWaiting();
