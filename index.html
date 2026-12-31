@@ -235,6 +235,7 @@
       <div class="auth-err" id="authLoginErr"></div>
       <button type="button" class="add-btn" id="authLoginBtn" style="width:100%;margin-top:6px">Đăng nhập</button>
       <a href="#" class="auth-link" id="authForgotLink">Quên mật khẩu?</a>
+      <a href="#" class="auth-link" id="authSwitchAccountLink" style="display:block;margin-top:6px">Không phải tài khoản này? Tạo tài khoản mới</a>
     </div>
 
     <div id="authForgotView" style="display:none">
@@ -3232,6 +3233,28 @@ var qrcode = function() {
     authFetchAccount().then(function(res){
       verifyAgainst(res.ok ? res.acc : cachedAccount());
     });
+  });
+
+  $("authSwitchAccountLink").addEventListener("click", function(e){
+    e.preventDefault();
+    var link = e.currentTarget;
+    if(link.dataset.ok !== "1"){
+      link.dataset.ok = "1";
+      link.textContent = "Bấm lần nữa để xóa tài khoản cũ & tạo tài khoản mới";
+      return;
+    }
+    link.dataset.ok = "";
+    link.textContent = "Không phải tài khoản này? Tạo tài khoản mới";
+    try{ localStorage.removeItem(AUTH_REMEMBER_KEY); }catch(err){}
+    try{ localStorage.removeItem(AUTH_CACHE_KEY); }catch(err){}
+    if(typeof firebase !== "undefined"){
+      try{ accountDocRef()['delete']()['catch'](function(){}); }catch(err){}
+    }
+    $("authRegUser").value = ""; $("authRegPass").value = ""; $("authRegPass2").value = "";
+    $("authRegQuestion").value = ""; $("authRegAnswer").value = "";
+    $("authRegErr").textContent = "";
+    $("authRegOfflineNote").style.display = (typeof firebase === "undefined") ? "block" : "none";
+    authShowView("authRegisterView");
   });
 
   $("authForgotLink").addEventListener("click", function(e){
