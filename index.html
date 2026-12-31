@@ -104,6 +104,7 @@
     opacity:0; pointer-events:none; transition:opacity .18s;
   }
   .overlay.show{opacity:1; pointer-events:auto;}
+  #overlay{z-index:21;}
   .sheet{
     background:var(--bg); width:100%; max-width:560px; max-height:92svh; overflow-y:auto;
     border-radius:20px 20px 0 0; padding:16px 16px calc(16px + env(safe-area-inset-bottom));
@@ -161,6 +162,7 @@
   }
   .h-pays button.on{background:var(--accent); color:var(--accent-contrast); border-color:var(--accent);}
   .h-del{width:100%; margin-top:8px; padding:9px; border-radius:10px; border:1px solid var(--danger); background:none; color:var(--danger); font-size:.82rem; cursor:pointer;}
+  .h-view{width:100%; margin-top:8px; padding:9px; border-radius:10px; border:1px solid var(--accent); background:none; color:var(--accent); font-size:.82rem; cursor:pointer;}
 
   .sheet-actions{display:flex; gap:10px;}
   .sheet-actions button{flex:1; padding:13px; border-radius:999px; border:none; font-weight:700; font-size:.92rem; cursor:pointer;}
@@ -2849,12 +2851,13 @@ var qrcode = function() {
   // ---------- Mã QR chuyển khoản (VietQR - BIDV, tự tính đúng số tiền, chạy offline) ----------
   var QRSRC = "00020101021138570010A00000072701270006970418011396313911915790208QRIBFTTA53037045802VN63043388";
   function crc16(s){ var c=0xFFFF; for(var i=0;i<s.length;i++){ c^=s.charCodeAt(i)<<8; for(var j=0;j<8;j++) c=(c&0x8000)?((c<<1)^0x1021)&0xFFFF:(c<<1)&0xFFFF; } return ("000"+c.toString(16).toUpperCase()).slice(-4); }
-  function billQR(){
-    var amount = String(Math.round(cartTotal()));
+  function billQR(amountOverride){
+    var total = (typeof amountOverride === "number") ? amountOverride : cartTotal();
+    var amount = String(Math.round(total));
     var s = QRSRC.slice(0,-8).replace("010211","010212").replace("5802VN","54"+("0"+amount.length).slice(-2)+amount+"5802VN")+"6304";
     var q = qrcode(0,"M"); q.addData(s+crc16(s)); q.make();
     $("qrImg").src = q.createDataURL(6,24);
-    $("qrNote").textContent = "Quét mã để chuyển khoản " + fmt(cartTotal());
+    $("qrNote").textContent = "Quét mã để chuyển khoản " + fmt(total);
   }
 
   var PAY = "cash";
@@ -2878,7 +2881,43 @@ var qrcode = function() {
     setPay("cash");
     $("overlay").classList.add("show");
   }
-  function closeBill(){ $("overlay").classList.remove("show"); }
+  var VIEW_MODE = false;
+  function exitViewMode(){
+    VIEW_MODE = false;
+    document.querySelector(".cust-field").style.display = "";
+    $("payWays").style.display = "";
+    $("payBtn").style.display = "";
+    $("editBtn").style.display = "";
+  }
+  function openBillView(order){
+    VIEW_MODE = true;
+    var rows = (order.items||[]).map(function(l){
+      return '<div class="r-row"><span class="rn">'+esc(l.label)+'</span><span class="ra">'+fmt(l.unit*l.qty)+'</span></div>'+
+        '<div class="r-row" style="margin-top:-4px"><span class="rq">'+kgStr(l.qty)+' kg × '+fmt(l.unit)+'/kg'+(l.note?' · '+esc(l.note):'')+'</span></div>';
+    }).join("");
+    $("rItems").innerHTML = rows || '<div class="r-row"><span class="rn">Không có dịch vụ</span></div>';
+    $("rTotal").textContent = fmt(order.total);
+    var d = new Date(order.time);
+    $("rMeta").textContent = "HÓA ĐƠN BÁN HÀNG · "+("0"+d.getDate()).slice(-2)+"/"+("0"+(d.getMonth()+1)).slice(-2)+"/"+d.getFullYear()+" "+("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);
+    var rCust = $("rCust");
+    if(order.customer){ rCust.textContent = "Khách: " + order.customer; rCust.style.display = "block"; }
+    else { rCust.textContent = ""; rCust.style.display = "none"; }
+    billQR(order.total);
+    if(order.pay==="bank") $("qrNote").textContent = "Đã chuyển khoản " + fmt(order.total);
+    else if(order.pay==="cash") $("qrNote").textContent = "Đã thu tiền mặt " + fmt(order.total);
+
+    document.querySelector(".cust-field").style.display = "none";
+    $("payWays").style.display = "none";
+    $("payBtn").style.display = "none";
+    $("editBtn").style.display = "none";
+
+    var old = document.querySelector("#receiptWrap img.saved"); if(old) old.remove();
+    $("receiptCard").style.display = "";
+    $("saveHint").textContent = "";
+
+    $("overlay").classList.add("show");
+  }
+  function closeBill(){ $("overlay").classList.remove("show"); if(VIEW_MODE) exitViewMode(); }
   function updateReceiptCustomer(){
     var v = $("custNameInput").value.trim();
     var el = $("rCust");
@@ -2889,6 +2928,7 @@ var qrcode = function() {
   $("closeSheet").addEventListener("click", closeBill);
   $("editBtn").addEventListener("click", closeBill);
   $("makeBillBtn").addEventListener("click", function(){
+    if(VIEW_MODE) exitViewMode();
     var old = document.querySelector("#receiptWrap img.saved"); if(old) old.remove();
     $("receiptCard").style.display = "";
     $("saveHint").textContent = "";
@@ -3270,6 +3310,7 @@ var qrcode = function() {
       return '<details class="h-bill"><summary><span>'+stamp(b.time)+(b.customer?" · "+esc(b.customer):"")+'</span><span>'+(b.pay==="bank"?"🏦 ":b.pay==="cash"?"💵 ":"")+fmt(b.total)+'</span></summary>'+
         b.items.map(function(i){ return '<div class="h-line"><span>'+esc(i.label)+' — '+kgStr(i.qty)+' kg</span><span>'+fmt(i.unit*i.qty)+'</span></div>'+(i.note?'<div class="note-line">↳ '+esc(i.note)+'</div>':''); }).join("")+
         '<div class="h-row h-pays" style="margin:8px 0 0">'+[["cash","💵 Tiền mặt"],["bank","🏦 Chuyển khoản"]].map(function(p){ return '<button type="button" data-id="'+esc(b.id)+'" data-setpay="'+p[0]+'"'+(b.pay===p[0]?' class="on"':'')+'>'+p[1]+'</button>'; }).join("")+'</div>'+
+        '<button type="button" class="h-view" data-viewbill="'+esc(b.id)+'">👁️ Xem / In lại hóa đơn</button>'+
         '<button type="button" class="h-del" data-bill="'+esc(b.id)+'">Xóa đơn này</button></details>';
     }).join("")+(list.length>200?'<div class="hint">Hiện 200 đơn mới nhất.</div>':'') || '<div class="hint">Chưa có đơn nào trong khoảng này.</div>';
   }
@@ -3284,6 +3325,14 @@ var qrcode = function() {
         var again=$("dayBills").querySelector('button[data-id="'+setBtn.dataset.id+'"]'); if(again) again.closest("details").open=true;
         showToast("Đã sửa hình thức thanh toán");
       }catch(err){ showToast("Không sửa được"); }
+      return;
+    }
+    var viewBtn=e.target.closest("button[data-viewbill]");
+    if(viewBtn){
+      try{
+        var ord=loadHist().filter(function(b){ return b.id===viewBtn.dataset.viewbill; })[0];
+        if(ord) openBillView(ord); else showToast("Không tìm thấy đơn này");
+      }catch(err){ showToast("Không mở được hóa đơn"); }
       return;
     }
     var delBtn=e.target.closest("button[data-bill]"); if(!delBtn) return;
