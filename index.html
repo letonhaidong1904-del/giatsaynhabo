@@ -40,9 +40,9 @@
   }
   .topbar{
     position:sticky; top:0; z-index:5; background:var(--surface); border-bottom:1px solid var(--border);
-    padding:calc(10px + env(safe-area-inset-top)) 14px 10px; display:flex; align-items:center; gap:10px;
+    padding:calc(10px + env(safe-area-inset-top)) 14px 10px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; row-gap:6px;
   }
-  .topbar h1{font-family:var(--font-display); font-size:1.08rem; font-weight:800; color:var(--accent-dark); margin:0; flex:1; line-height:1.2;}
+  .topbar h1{font-family:var(--font-display); font-size:1.08rem; font-weight:800; color:var(--accent-dark); margin:0; flex:1 1 100%; line-height:1.2;}
   .icon-btn{
     border:1px solid var(--border); background:var(--surface-2); color:var(--text);
     padding:8px 12px; border-radius:999px; font-size:.85rem; font-weight:700; cursor:pointer; white-space:nowrap;
@@ -52,7 +52,7 @@
   .card{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:14px; margin-bottom:14px;}
   .card h2{font-family:var(--font-display); font-size:.95rem; margin:0 0 10px; color:var(--accent-dark);}
   label.field{display:block; font-size:.78rem; color:var(--text-dim); margin-bottom:4px;}
-  input[type=text], input[type=number], select, textarea{
+  input[type=text], input[type=number], input[type=password], input[type=date], select, textarea{
     width:100%; padding:11px 12px; border:1px solid var(--border); border-radius:10px;
     font-size:.95rem; background:var(--surface); color:var(--text); font-family:inherit;
   }
@@ -179,13 +179,84 @@
   .toast.show{opacity:1; transform:translateX(-50%) translateY(0);}
   .backup-row{display:flex; gap:10px; margin-top:14px;}
   .backup-row button{flex:1; padding:11px; border-radius:10px; border:1px solid var(--border); background:var(--surface-2); color:var(--text); font-size:.85rem; cursor:pointer;}
+
+  #authGate{
+    position:fixed; inset:0; z-index:100; background:var(--bg);
+    display:flex; align-items:center; justify-content:center; padding:24px;
+    overflow-y:auto;
+  }
+  #authGate .auth-card{width:100%; max-width:380px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:22px 20px; margin:auto;}
+  #authGate h2{font-family:var(--font-display); font-size:1.2rem; color:var(--accent-dark); margin:0 0 4px; text-align:center;}
+  #authGate .auth-sub{font-size:.8rem; color:var(--text-dim); text-align:center; margin-bottom:6px; line-height:1.4;}
+  #authGate label.field{display:block; font-size:.78rem; color:var(--text-dim); margin-bottom:4px; margin-top:10px;}
+  #authGate .auth-err{color:var(--danger); font-size:.8rem; text-align:center; min-height:1.1em; margin-top:10px;}
+  #authGate .auth-link{display:block; text-align:center; margin-top:14px; font-size:.82rem; color:var(--accent); text-decoration:none;}
 </style>
 </head>
 <body>
 
+<div id="authGate">
+  <div class="auth-card">
+    <div id="authLoadingView">
+      <h2>Đang kiểm tra...</h2>
+      <div class="auth-sub">Vui lòng chờ trong giây lát.</div>
+    </div>
+
+    <div id="authNoNetView" style="display:none">
+      <h2>Cần kết nối mạng</h2>
+      <div class="auth-sub">Máy này chưa từng đăng nhập vào app. Vui lòng bật Wi-Fi/4G rồi thử lại để đăng ký hoặc đăng nhập lần đầu.</div>
+      <button type="button" class="add-btn" id="authRetryBtn" style="width:100%;margin-top:14px">Thử lại</button>
+    </div>
+
+    <div id="authRegisterView" style="display:none">
+      <h2>Tạo tài khoản</h2>
+      <div class="auth-sub">Chưa có tài khoản nào. Tài khoản này sẽ dùng chung cho mọi máy/điện thoại của tiệm.</div>
+      <label class="field">Tên tài khoản</label>
+      <input type="text" id="authRegUser" placeholder="VD: giatsaybo" autocapitalize="none" autocorrect="off">
+      <label class="field">Mật khẩu</label>
+      <input type="password" id="authRegPass" placeholder="Ít nhất 4 ký tự">
+      <label class="field">Nhập lại mật khẩu</label>
+      <input type="password" id="authRegPass2">
+      <label class="field">Câu hỏi bảo mật (dùng để lấy lại mật khẩu sau này)</label>
+      <input type="text" id="authRegQuestion" placeholder="VD: Số điện thoại chủ tiệm?">
+      <label class="field">Câu trả lời</label>
+      <input type="text" id="authRegAnswer">
+      <div class="auth-err" id="authRegErr"></div>
+      <button type="button" class="add-btn" id="authRegisterBtn" style="width:100%;margin-top:6px">Tạo tài khoản</button>
+    </div>
+
+    <div id="authLoginView" style="display:none">
+      <h2>Đăng nhập</h2>
+      <div class="auth-sub" id="authOfflineNote" style="display:none">Đang offline — dùng mật khẩu đã lưu trên máy này.</div>
+      <label class="field">Tài khoản</label>
+      <input type="text" id="authLoginUser" autocapitalize="none" autocorrect="off">
+      <label class="field">Mật khẩu</label>
+      <input type="password" id="authLoginPass">
+      <div class="auth-err" id="authLoginErr"></div>
+      <button type="button" class="add-btn" id="authLoginBtn" style="width:100%;margin-top:6px">Đăng nhập</button>
+      <a href="#" class="auth-link" id="authForgotLink">Quên mật khẩu?</a>
+    </div>
+
+    <div id="authForgotView" style="display:none">
+      <h2>Khôi phục mật khẩu</h2>
+      <div class="auth-sub">Câu hỏi bảo mật: <b id="authForgotQ">...</b></div>
+      <label class="field">Câu trả lời</label>
+      <input type="text" id="authForgotAnswer">
+      <label class="field">Mật khẩu mới</label>
+      <input type="password" id="authForgotNewPass">
+      <label class="field">Nhập lại mật khẩu mới</label>
+      <input type="password" id="authForgotNewPass2">
+      <div class="auth-err" id="authForgotErr"></div>
+      <button type="button" class="add-btn" id="authResetBtn" style="width:100%;margin-top:6px">Đặt lại mật khẩu</button>
+      <a href="#" class="auth-link" id="authBackToLoginLink">Quay lại đăng nhập</a>
+    </div>
+  </div>
+</div>
+
 <div class="topbar">
   <h1>Giặt Sấy Nhà Bo</h1>
   <button class="icon-btn" id="histBtn" type="button">📊 Doanh thu</button>
+  <button class="icon-btn" id="expBtn" type="button">💸 Chi phí</button>
   <button class="icon-btn" id="editToggleBtn" type="button">✎ Sửa giá</button>
 </div>
 
@@ -197,6 +268,9 @@
       <input type="text" id="newSvcName" placeholder="Tên dịch vụ mới">
       <input type="number" id="newSvcRate" placeholder="Giá/kg" inputmode="numeric">
       <button class="add-btn" id="addSvcBtn" type="button">+ Thêm</button>
+    </div>
+    <div style="text-align:center;margin-top:12px">
+      <a href="#" id="changePassLink" style="font-size:.8rem;color:var(--text-dim)">🔒 Đổi mật khẩu đăng nhập</a>
     </div>
   </div>
 
@@ -282,6 +356,45 @@
       <button type="button" id="restoreBtn">⬆️ Khôi phục</button>
       <input type="file" id="restoreFile" accept="application/json" style="display:none">
     </div>
+  </div>
+</div>
+
+<div class="overlay" id="expOverlay">
+  <div class="sheet">
+    <div class="sheet-head"><h3>Chi phí</h3><button class="close" id="expClose" type="button" aria-label="Đóng">✕</button></div>
+
+    <div style="margin-bottom:12px">
+      <button class="icon-btn" id="expCatToggleBtn" type="button">✎ Sửa danh mục</button>
+    </div>
+
+    <div class="card" id="expCatEditCard" style="display:none">
+      <h2>Danh mục chi phí</h2>
+      <div id="expCatEditList"></div>
+      <div class="add-svc-row">
+        <input type="text" id="newExpCatName" placeholder="Tên danh mục mới">
+        <button class="add-btn" id="addExpCatBtn" type="button">+ Thêm</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Thêm khoản chi</h2>
+      <div class="add-row">
+        <select id="expCatSelect"></select>
+        <div class="two-col">
+          <input type="number" id="expAmountInput" placeholder="Số tiền" inputmode="numeric">
+          <input type="date" id="expDateInput">
+        </div>
+        <input type="text" id="expNoteInput" placeholder="Ghi chú (VD: tên nhân viên, số khối điện...)">
+        <button class="add-btn" id="addExpBtn" type="button">+ Thêm khoản chi</button>
+      </div>
+    </div>
+
+    <div class="h-row" id="expModeRow"><button type="button" data-mode="date">Theo ngày</button><button type="button" data-mode="month">Theo tháng</button></div>
+    <div class="h-quick" id="expQuick"><button type="button" data-q="today">Hôm nay</button><button type="button" data-q="yest">Hôm qua</button><button type="button" data-q="d7">7 ngày</button><button type="button" data-q="month">Tháng này</button><button type="button" data-q="prev">Tháng trước</button></div>
+    <div class="h-row"><label>Từ<input type="date" id="expFromIn"></label><label>Đến<input type="date" id="expToIn"></label></div>
+    <div class="h-sum"><span id="expInfo"></span><b id="expTotalAll"></b></div>
+    <div id="expCatStats" style="margin-bottom:10px"></div>
+    <div id="expList"></div>
   </div>
 </div>
 
@@ -2842,6 +2955,172 @@ var qrcode = function() {
   function cloudPushOrder(order){ try{ if(cloudReady && cloudCol) cloudCol.doc(order.id).set(order, {merge:true}); }catch(e){} }
   function cloudDeleteOrder(id){ try{ if(cloudReady && cloudCol) cloudCol.doc(id).delete(); }catch(e){} }
   initCloudSync();
+
+  // ---------- Đăng nhập (1 tài khoản dùng chung cho cả tiệm, đồng bộ qua Firebase) ----------
+  var AUTH_SESSION_KEY = "giatsay-auth-session";
+  var AUTH_REMEMBER_KEY = "giatsay-auth-username";
+  var AUTH_CACHE_KEY = "giatsay-auth-cache";
+
+  function simpleHash(str){
+    var h = 5381;
+    for(var i=0;i<str.length;i++){ h = ((h<<5)+h) + str.charCodeAt(i); h = h & h; }
+    return (h>>>0).toString(16);
+  }
+  function sha256Hex(str){
+    try{
+      if(window.crypto && crypto.subtle && crypto.subtle.digest && window.TextEncoder){
+        var enc = new TextEncoder().encode(str);
+        return crypto.subtle.digest("SHA-256", enc).then(function(buf){
+          var arr = Array.prototype.slice.call(new Uint8Array(buf));
+          return arr.map(function(b){ return ("0"+b.toString(16)).slice(-2); }).join("");
+        });
+      }
+    }catch(e){}
+    return Promise.resolve("sh1_"+simpleHash(str));
+  }
+  function accountDocRef(){ return firebase.firestore().collection("shops").doc(CLOUD_SHOP_ID).collection("meta").doc("account"); }
+  function cacheAccount(acc){ try{ localStorage.setItem(AUTH_CACHE_KEY, JSON.stringify(acc)); }catch(e){} }
+  function cachedAccount(){ try{ return JSON.parse(localStorage.getItem(AUTH_CACHE_KEY) || "null"); }catch(e){ return null; } }
+  function rememberUsername(u){ try{ localStorage.setItem(AUTH_REMEMBER_KEY, u); }catch(e){} }
+
+  function authShowView(id){
+    ["authLoadingView","authNoNetView","authRegisterView","authLoginView","authForgotView"].forEach(function(v){
+      $(v).style.display = (v===id) ? "block" : "none";
+    });
+  }
+  function unlockApp(){
+    try{ sessionStorage.setItem(AUTH_SESSION_KEY, "1"); }catch(e){}
+    $("authGate").style.display = "none";
+  }
+
+  function authFetchAccount(){
+    return new Promise(function(resolve){
+      if(typeof firebase === "undefined"){ resolve({ok:false}); return; }
+      try{
+        accountDocRef().get().then(function(doc){
+          if(doc.exists){ var acc = doc.data(); cacheAccount(acc); resolve({ok:true, acc:acc}); }
+          else resolve({ok:true, acc:null});
+        }).catch(function(){ resolve({ok:false}); });
+      }catch(e){ resolve({ok:false}); }
+    });
+  }
+
+  function authEnterLogin(acc){
+    window.__authAcc = acc;
+    var remembered = (localStorage.getItem(AUTH_REMEMBER_KEY) || acc.username || "");
+    $("authLoginUser").value = remembered;
+    $("authLoginPass").value = "";
+    $("authLoginErr").textContent = "";
+    authShowView("authLoginView");
+  }
+
+  function initAuthGate(){
+    try{
+      if(sessionStorage.getItem(AUTH_SESSION_KEY) === "1"){ $("authGate").style.display = "none"; return; }
+    }catch(e){}
+    $("authGate").style.display = "flex";
+    authShowView("authLoadingView");
+    authFetchAccount().then(function(res){
+      if(res.ok){
+        if(res.acc) { $("authOfflineNote").style.display = "none"; authEnterLogin(res.acc); }
+        else authShowView("authRegisterView");
+      } else {
+        var cached = cachedAccount();
+        if(cached){ $("authOfflineNote").style.display = "block"; authEnterLogin(cached); }
+        else authShowView("authNoNetView");
+      }
+    });
+  }
+  $("authRetryBtn").addEventListener("click", initAuthGate);
+
+  $("authRegisterBtn").addEventListener("click", function(){
+    var u = $("authRegUser").value.trim();
+    var p = $("authRegPass").value;
+    var p2 = $("authRegPass2").value;
+    var q = $("authRegQuestion").value.trim();
+    var a = $("authRegAnswer").value.trim();
+    var err = $("authRegErr");
+    if(!u || !p || !q || !a){ err.textContent = "Vui lòng nhập đủ thông tin."; return; }
+    if(p.length < 4){ err.textContent = "Mật khẩu cần ít nhất 4 ký tự."; return; }
+    if(p !== p2){ err.textContent = "Mật khẩu nhập lại không khớp."; return; }
+    if(typeof firebase === "undefined"){ err.textContent = "Cần có mạng để tạo tài khoản lần đầu."; return; }
+    err.textContent = "Đang tạo tài khoản...";
+    Promise.all([sha256Hex(p), sha256Hex(a.toLowerCase())]).then(function(hashes){
+      var acc = { username:u, passHash:hashes[0], question:q, ansHash:hashes[1], updatedAt: Date.now() };
+      return accountDocRef().set(acc).then(function(){
+        cacheAccount(acc); rememberUsername(u);
+        unlockApp();
+        showToast("Đã tạo tài khoản, chào mừng!");
+      });
+    })['catch'](function(){ err.textContent = "Không tạo được tài khoản, kiểm tra mạng rồi thử lại."; });
+  });
+
+  $("authLoginBtn").addEventListener("click", function(){
+    var u = $("authLoginUser").value.trim();
+    var p = $("authLoginPass").value;
+    var err = $("authLoginErr");
+    if(!u || !p){ err.textContent = "Nhập tài khoản và mật khẩu."; return; }
+    err.textContent = "Đang kiểm tra...";
+    function verifyAgainst(acc){
+      if(!acc || acc.username !== u){ err.textContent = "Sai tài khoản hoặc mật khẩu."; return; }
+      sha256Hex(p).then(function(h){
+        if(h === acc.passHash){ rememberUsername(u); cacheAccount(acc); unlockApp(); }
+        else err.textContent = "Sai tài khoản hoặc mật khẩu.";
+      });
+    }
+    authFetchAccount().then(function(res){
+      verifyAgainst(res.ok ? res.acc : cachedAccount());
+    });
+  });
+
+  $("authForgotLink").addEventListener("click", function(e){
+    e.preventDefault();
+    if(typeof firebase === "undefined"){ showToast("Cần có mạng để khôi phục mật khẩu"); return; }
+    $("authForgotErr").textContent = "";
+    $("authForgotAnswer").value = ""; $("authForgotNewPass").value = ""; $("authForgotNewPass2").value = "";
+    $("authForgotQ").textContent = "Đang tải...";
+    authShowView("authForgotView");
+    authFetchAccount().then(function(res){
+      if(res.ok && res.acc){ window.__forgotAcc = res.acc; $("authForgotQ").textContent = res.acc.question || "(không có câu hỏi)"; }
+      else { window.__forgotAcc = null; $("authForgotQ").textContent = "Không tải được, kiểm tra mạng."; }
+    });
+  });
+  $("authBackToLoginLink").addEventListener("click", function(e){ e.preventDefault(); authShowView("authLoginView"); });
+
+  $("authResetBtn").addEventListener("click", function(){
+    var acc = window.__forgotAcc;
+    var err = $("authForgotErr");
+    if(!acc){ err.textContent = "Chưa tải được thông tin tài khoản."; return; }
+    var ans = $("authForgotAnswer").value.trim();
+    var np = $("authForgotNewPass").value;
+    var np2 = $("authForgotNewPass2").value;
+    if(!ans || !np){ err.textContent = "Nhập đủ thông tin."; return; }
+    if(np.length < 4){ err.textContent = "Mật khẩu mới cần ít nhất 4 ký tự."; return; }
+    if(np !== np2){ err.textContent = "Mật khẩu nhập lại không khớp."; return; }
+    err.textContent = "Đang xử lý...";
+    sha256Hex(ans.toLowerCase()).then(function(ansH){
+      if(ansH !== acc.ansHash){ err.textContent = "Câu trả lời không đúng."; return null; }
+      return sha256Hex(np).then(function(newHash){
+        var newAcc = { username:acc.username, passHash:newHash, question:acc.question, ansHash:acc.ansHash, updatedAt: Date.now() };
+        return accountDocRef().set(newAcc).then(function(){
+          cacheAccount(newAcc);
+          showToast("Đã đặt lại mật khẩu, mời đăng nhập lại");
+          $("authLoginUser").value = newAcc.username;
+          authShowView("authLoginView");
+        });
+      });
+    })['catch'](function(){ err.textContent = "Có lỗi xảy ra, thử lại."; });
+  });
+
+  $("changePassLink").addEventListener("click", function(e){
+    e.preventDefault();
+    try{ sessionStorage.removeItem(AUTH_SESSION_KEY); }catch(err){}
+    $("authGate").style.display = "flex";
+    $("authForgotLink").click();
+  });
+
+  initAuthGate();
+
   function dayKey(t){ var d=new Date(t); return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2); }
   function stamp(t){ var d=new Date(t); return d.toLocaleDateString("vi-VN")+" "+d.toLocaleTimeString("vi-VN",{hour:"2-digit",minute:"2-digit"}); }
   var MODE = "date";
@@ -2911,6 +3190,162 @@ var qrcode = function() {
   $("toIn").addEventListener("change",function(){ if(!this.value) this.value=$("fromIn").value; renderHist(); });
   $("histBtn").addEventListener("click", function(){ quick("today"); $("histOverlay").classList.add("show"); });
   $("histClose").addEventListener("click", function(){ $("histOverlay").classList.remove("show"); });
+
+  // ---------- Chi phí: danh mục (tự chỉnh sửa được) ----------
+  var EKEY = "giatsay-expense-cats";
+  var DEFAULT_EXP_CATS = [
+    { id:"hoachat", name:"Tiền nước giặt, bột giặt" },
+    { id:"nuocxa", name:"Nước xả" },
+    { id:"dien", name:"Điện" },
+    { id:"nuoc", name:"Nước" },
+    { id:"nhanvien", name:"Trả nhân viên" },
+    { id:"khac", name:"Khoản khác" }
+  ];
+  var EXPCATS;
+  try{
+    EXPCATS = JSON.parse(localStorage.getItem(EKEY) || "null");
+    if(!Array.isArray(EXPCATS) || !EXPCATS.length) throw 0;
+  }catch(e){ EXPCATS = JSON.parse(JSON.stringify(DEFAULT_EXP_CATS)); }
+  function persistExpCats(){ localStorage.setItem(EKEY, JSON.stringify(EXPCATS)); }
+  function findExpCat(id){ for(var i=0;i<EXPCATS.length;i++) if(EXPCATS[i].id===id) return EXPCATS[i]; return null; }
+
+  function renderExpCatSelect(){
+    var sel = $("expCatSelect");
+    var prev = sel.value;
+    sel.innerHTML = EXPCATS.map(function(c){
+      return '<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>';
+    }).join("");
+    if(findExpCat(prev)) sel.value = prev;
+  }
+  function renderExpCatEdit(){
+    $("expCatEditList").innerHTML = EXPCATS.map(function(c){
+      return '<div class="svc-item" data-id="'+esc(c.id)+'">'+
+        '<input type="text" class="cat-name" value="'+esc(c.name)+'">'+
+        '<button type="button" class="cat-del" data-id="'+esc(c.id)+'">✕</button>'+
+      '</div>';
+    }).join("");
+  }
+  $("expCatEditList").addEventListener("change", function(e){
+    var row = e.target.closest(".svc-item"); if(!row) return;
+    var c = findExpCat(row.dataset.id); if(!c) return;
+    if(e.target.classList.contains("cat-name")){ c.name = e.target.value.trim() || c.name; }
+    persistExpCats(); renderExpCatSelect(); renderExpCatEdit(); renderExpList();
+    showToast("Đã lưu thay đổi");
+  });
+  $("expCatEditList").addEventListener("click", function(e){
+    var btn = e.target.closest(".cat-del"); if(!btn) return;
+    if(btn.dataset.ok !== "1"){ btn.dataset.ok = "1"; btn.textContent = "Xác nhận?"; return; }
+    EXPCATS = EXPCATS.filter(function(c){ return c.id !== btn.dataset.id; });
+    persistExpCats(); renderExpCatSelect(); renderExpCatEdit(); renderExpList();
+    showToast("Đã xóa danh mục");
+  });
+  $("addExpCatBtn").addEventListener("click", function(){
+    var name = $("newExpCatName").value.trim();
+    if(!name){ showToast("Nhập tên danh mục"); return; }
+    EXPCATS.push({ id: genId("ec"), name: name });
+    persistExpCats(); renderExpCatSelect(); renderExpCatEdit();
+    $("newExpCatName").value = "";
+    showToast("Đã thêm danh mục");
+  });
+  var EXPCAT_EDIT_MODE = false;
+  $("expCatToggleBtn").addEventListener("click", function(){
+    EXPCAT_EDIT_MODE = !EXPCAT_EDIT_MODE;
+    $("expCatToggleBtn").classList.toggle("active", EXPCAT_EDIT_MODE);
+    $("expCatToggleBtn").textContent = EXPCAT_EDIT_MODE ? "✓ Xong" : "✎ Sửa danh mục";
+    $("expCatEditCard").style.display = EXPCAT_EDIT_MODE ? "block" : "none";
+    if(EXPCAT_EDIT_MODE) renderExpCatEdit();
+  });
+
+  // ---------- Chi phí: các khoản đã ghi ----------
+  var EXPKEY = "giatsay-expenses";
+  function loadExp(){ var a=JSON.parse(localStorage.getItem(EXPKEY)||"[]"); if(!Array.isArray(a)) throw new Error("bad"); return a; }
+  function saveExp(a){ localStorage.setItem(EXPKEY, JSON.stringify(a)); }
+  function todayStr(){ var d=new Date(); return d.getFullYear()+"-"+("0"+(d.getMonth()+1)).slice(-2)+"-"+("0"+d.getDate()).slice(-2); }
+
+  $("addExpBtn").addEventListener("click", function(){
+    var c = findExpCat($("expCatSelect").value);
+    var amount = parseFloat($("expAmountInput").value);
+    if(!c){ showToast("Chưa chọn danh mục"); return; }
+    if(!isFinite(amount) || amount <= 0){ showToast("Nhập số tiền hợp lệ"); return; }
+    var note = $("expNoteInput").value.trim();
+    var dateVal = $("expDateInput").value || todayStr();
+    var p = dateVal.split("-");
+    var baseDate = new Date(+p[0], +p[1]-1, +p[2]);
+    var now = new Date();
+    baseDate.setHours(now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds());
+    var entry = { id: genId("ex"), time: baseDate.getTime(), catId: c.id, catName: c.name, amount: Math.round(amount), note: note };
+    try{ var a = loadExp(); a.push(entry); saveExp(a); }
+    catch(e){ showToast("Không lưu được khoản chi"); return; }
+    $("expAmountInput").value = ""; $("expNoteInput").value = "";
+    renderExpList();
+    showToast("Đã thêm khoản chi " + fmt(entry.amount));
+  });
+
+  var EMODE = "date";
+  function einRange(k){ var a=$("expFromIn").value, z=$("expToIn").value; if(a>z){ var t=a; a=z; z=t; } var v=EMODE==="month"?k.slice(0,7):k; return v>=a && v<=z; }
+  function erangeText(){ var a=$("expFromIn").value, z=$("expToIn").value; if(a>z){ var t=a; a=z; z=t; } var w=EMODE==="month"?"Tháng ":"Ngày "; return a===z?w+vn(a):w+vn(a)+" đến "+vn(z); }
+  function expSelected(){ return loadExp().filter(function(x){ return einRange(dayKey(x.time)); }); }
+  function expSum(a){ return a.reduce(function(s,x){ return s+x.amount; },0); }
+
+  function renderExpCatStats(list){
+    var totals = {}, order = [];
+    EXPCATS.forEach(function(c){ totals[c.id]=0; order.push(c.id); });
+    list.forEach(function(x){
+      if(totals[x.catId]===undefined){ totals[x.catId]=0; order.push(x.catId); }
+      totals[x.catId]+=x.amount;
+    });
+    $("expCatStats").innerHTML = order.map(function(id){
+      var c = findExpCat(id);
+      var hit = !c && list.filter(function(x){ return x.catId===id; })[0];
+      var name = c ? c.name : (hit ? hit.catName : "Khác");
+      return '<div class="h-line"><span>'+esc(name)+'</span><b>'+fmt(totals[id])+'</b></div>';
+    }).join("");
+  }
+
+  function renderExpList(){
+    var list; try{ list = expSelected(); }catch(e){ $("expList").textContent = "Không đọc được dữ liệu chi phí."; return; }
+    $("expInfo").textContent = erangeText() + " · " + list.length + " khoản chi";
+    $("expTotalAll").textContent = fmt(expSum(list));
+    renderExpCatStats(list);
+    var shown = list.slice().reverse().slice(0,200);
+    $("expList").innerHTML = shown.map(function(x){
+      return '<div class="h-bill"><div class="h-line"><span>'+esc(x.catName)+' · '+stamp(x.time)+'</span><span>'+fmt(x.amount)+'</span></div>'+
+        (x.note?'<div class="note-line">↳ '+esc(x.note)+'</div>':'')+
+        '<button type="button" class="h-del" data-expid="'+esc(x.id)+'">Xóa khoản chi này</button></div>';
+    }).join("") + (list.length>200?'<div class="hint">Hiện 200 khoản gần nhất.</div>':"") || '<div class="hint">Chưa có khoản chi nào trong khoảng này.</div>';
+  }
+  $("expList").addEventListener("click", function(e){
+    var btn = e.target.closest("button[data-expid]"); if(!btn) return;
+    if(btn.dataset.ok !== "1"){ btn.dataset.ok = "1"; btn.textContent = "Bấm lần nữa để xóa"; return; }
+    try{ saveExp(loadExp().filter(function(x){ return x.id !== btn.dataset.expid; })); renderExpList(); }
+    catch(err){ showToast("Không xóa được"); }
+  });
+
+  function setEMode(m){
+    EMODE=m; $("expFromIn").type=$("expToIn").type=m;
+    $("expModeRow").querySelectorAll("button").forEach(function(b){ b.classList.toggle("on", b.dataset.mode===m); });
+  }
+  function setERange(m,a,z){ setEMode(m); $("expFromIn").value=a; $("expToIn").value=z; renderExpList(); }
+  function equick(q){
+    var n=new Date(), k=dayKey(n), mk=k.slice(0,7), d=new Date(n.getFullYear(),n.getMonth(),n.getDate()-(q==="yest"?1:6));
+    if(q==="today") setERange("date",k,k);
+    else if(q==="yest") setERange("date",dayKey(d),dayKey(d));
+    else if(q==="d7") setERange("date",dayKey(d),k);
+    else if(q==="month") setERange("month",mk,mk);
+    else if(q==="prev"){ var p=dayKey(new Date(n.getFullYear(),n.getMonth()-1,1)).slice(0,7); setERange("month",p,p); }
+    else setERange("month",k.slice(0,4)+"-01",mk);
+  }
+  $("expModeRow").addEventListener("click", function(e){ var b=e.target.closest("button"); if(b) equick(b.dataset.mode==="month"?"month":"today"); });
+  $("expQuick").addEventListener("click", function(e){ var b=e.target.closest("button[data-q]"); if(b) equick(b.dataset.q); });
+  $("expFromIn").addEventListener("change", function(){ if(!this.value) return equick("today"); $("expToIn").value=this.value; renderExpList(); });
+  $("expToIn").addEventListener("change", function(){ if(!this.value) this.value=$("expFromIn").value; renderExpList(); });
+  $("expBtn").addEventListener("click", function(){
+    $("expDateInput").value = todayStr();
+    renderExpCatSelect();
+    equick("today");
+    $("expOverlay").classList.add("show");
+  });
+  $("expClose").addEventListener("click", function(){ $("expOverlay").classList.remove("show"); });
 
   function payBill(){
     if(!CART.length) return;
@@ -3008,7 +3443,7 @@ var qrcode = function() {
   // ---------- Sao lưu / Khôi phục ----------
   $("backupBtn").addEventListener("click", function(){
     var file;
-    try{ file=new File([JSON.stringify({ history:loadHist(), services:localStorage.getItem(MKEY) })], "giatsay-doanhthu-"+dayKey(Date.now())+".json", {type:"application/json"}); }
+    try{ file=new File([JSON.stringify({ history:loadHist(), services:localStorage.getItem(MKEY), expenses:loadExp(), expenseCats:localStorage.getItem(EKEY) })], "giatsay-doanhthu-"+dayKey(Date.now())+".json", {type:"application/json"}); }
     catch(e){ showToast("Không sao lưu được"); return; }
     function download(){ var a=document.createElement("a"); a.href=URL.createObjectURL(file); a.download=file.name; a.click(); }
     if(navigator.canShare && navigator.canShare({files:[file]})) navigator.share({files:[file]})["catch"](function(e){ if(e.name!=="AbortError") download(); });
@@ -3026,7 +3461,21 @@ var qrcode = function() {
           if(b && b.id && !ids[b.id] && isFinite(b.time) && isFinite(b.total) && Array.isArray(b.items)){ a.push(b); ids[b.id]=1; n++; }
         });
         a.sort(function(x,y){ return x.time-y.time; }); saveHist(a); renderHist(); showToast("Đã khôi phục "+n+" đơn");
+
+        if(Array.isArray(data.expenses)){
+          try{
+            var aExp=loadExp(), idsExp={}, nExp=0;
+            aExp.forEach(function(x){ idsExp[x.id]=1; });
+            data.expenses.forEach(function(x){
+              if(x && x.id && !idsExp[x.id] && isFinite(x.time) && isFinite(x.amount) && x.catId){ aExp.push(x); idsExp[x.id]=1; nExp++; }
+            });
+            aExp.sort(function(a,b){ return a.time-b.time; }); saveExp(aExp);
+            if(nExp) showToast("Đã khôi phục "+nExp+" khoản chi");
+          }catch(e2){}
+        }
+
         if(data.services && Array.isArray(JSON.parse(data.services)) && confirm("Khôi phục cả danh sách dịch vụ/giá trong file? Danh sách hiện tại sẽ bị thay.")){ localStorage.setItem(MKEY,data.services); location.reload(); }
+        if(data.expenseCats && Array.isArray(JSON.parse(data.expenseCats)) && confirm("Khôi phục cả danh mục chi phí trong file? Danh mục hiện tại sẽ bị thay.")){ localStorage.setItem(EKEY,data.expenseCats); location.reload(); }
       }catch(e){ showToast("File sao lưu không hợp lệ"); }
       input.value="";
     };
@@ -3037,6 +3486,7 @@ var qrcode = function() {
   // ---------- Khởi động ----------
   renderServiceSelect();
   renderCart();
+  renderExpCatSelect();
 
   if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js")['catch'](function(){});
 })();
