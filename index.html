@@ -202,15 +202,13 @@
       <div class="auth-sub">Vui lòng chờ trong giây lát.</div>
     </div>
 
-    <div id="authNoNetView" style="display:none">
-      <h2>Cần kết nối mạng</h2>
-      <div class="auth-sub">Máy này chưa từng đăng nhập vào app. Vui lòng bật Wi-Fi/4G rồi thử lại để đăng ký hoặc đăng nhập lần đầu.</div>
-      <button type="button" class="add-btn" id="authRetryBtn" style="width:100%;margin-top:14px">Thử lại</button>
-    </div>
-
     <div id="authRegisterView" style="display:none">
       <h2>Tạo tài khoản</h2>
       <div class="auth-sub">Chưa có tài khoản nào. Tài khoản này sẽ dùng chung cho mọi máy/điện thoại của tiệm.</div>
+      <div class="auth-sub" id="authRegOfflineNote" style="display:none;color:var(--gold);font-weight:700">
+        Hiện không kết nối được tới cloud để kiểm tra tài khoản đã có chưa. Nếu tạo ngay, tài khoản sẽ lưu tạm trên máy này và tự đồng bộ cho các máy khác khi có mạng trở lại.
+        <a href="#" id="authRetryLink" style="color:var(--accent-dark)">Thử kết nối lại</a>
+      </div>
       <label class="field">Tên tài khoản</label>
       <input type="text" id="authRegUser" placeholder="VD: giatsaybo" autocapitalize="none" autocorrect="off">
       <label class="field">Mật khẩu</label>
@@ -2921,6 +2919,7 @@ var qrcode = function() {
       try{ db.enablePersistence({synchronizeTabs:true}); }catch(e){}
       cloudCol = db.collection("shops").doc(CLOUD_SHOP_ID).collection("history");
       cloudReady = true;
+      try{ trySyncPendingAccount(); }catch(e){}
 
       if(!localStorage.getItem("giatsay-cloud-migrated")){
         try{
@@ -2984,7 +2983,7 @@ var qrcode = function() {
   function rememberUsername(u){ try{ localStorage.setItem(AUTH_REMEMBER_KEY, u); }catch(e){} }
 
   function authShowView(id){
-    ["authLoadingView","authNoNetView","authRegisterView","authLoginView","authForgotView"].forEach(function(v){
+    ["authLoadingView","authRegisterView","authLoginView","authForgotView"].forEach(function(v){
       $(v).style.display = (v===id) ? "block" : "none";
     });
   }
@@ -3022,16 +3021,24 @@ var qrcode = function() {
     authShowView("authLoadingView");
     authFetchAccount().then(function(res){
       if(res.ok){
-        if(res.acc) { $("authOfflineNote").style.display = "none"; authEnterLogin(res.acc); }
-        else authShowView("authRegisterView");
+        $("authOfflineNote").style.display = "none";
+        if(res.acc) { authEnterLogin(res.acc); return; }
+        var pending = cachedAccount();
+        if(pending && pending.pendingSync){
+          // Máy này đã đăng ký tạm lúc chưa có mạng — thử đồng bộ lên cloud ngay, và vẫn cho đăng nhập bằng tài khoản đó.
+          trySyncPendingAccount();
+          authEnterLogin(pending);
+        } else {
+          $("authRegOfflineNote").style.display = "none"; authShowView("authRegisterView");
+        }
       } else {
         var cached = cachedAccount();
         if(cached){ $("authOfflineNote").style.display = "block"; authEnterLogin(cached); }
-        else authShowView("authNoNetView");
+        else { $("authRegOfflineNote").style.display = "block"; authShowView("authRegisterView"); }
       }
     });
   }
-  $("authRetryBtn").addEventListener("click", initAuthGate);
+  $("authRetryLink").addEventListener("click", function(e){ e.preventDefault(); initAuthGate(); });
 
   $("authRegisterBtn").addEventListener("click", function(){
     var u = $("authRegUser").value.trim();
@@ -3043,17 +3050,45 @@ var qrcode = function() {
     if(!u || !p || !q || !a){ err.textContent = "Vui lòng nhập đủ thông tin."; return; }
     if(p.length < 4){ err.textContent = "Mật khẩu cần ít nhất 4 ký tự."; return; }
     if(p !== p2){ err.textContent = "Mật khẩu nhập lại không khớp."; return; }
-    if(typeof firebase === "undefined"){ err.textContent = "Cần có mạng để tạo tài khoản lần đầu."; return; }
     err.textContent = "Đang tạo tài khoản...";
     Promise.all([sha256Hex(p), sha256Hex(a.toLowerCase())]).then(function(hashes){
       var acc = { username:u, passHash:hashes[0], question:q, ansHash:hashes[1], updatedAt: Date.now() };
-      return accountDocRef().set(acc).then(function(){
-        cacheAccount(acc); rememberUsername(u);
+      function saveLocalOnly(msg){
+        var localAcc = {}; for(var k in acc) localAcc[k] = acc[k];
+        localAcc.pendingSync = true;
+        cacheAccount(localAcc); rememberUsername(u);
         unlockApp();
-        showToast("Đã tạo tài khoản, chào mừng!");
-      });
-    })['catch'](function(){ err.textContent = "Không tạo được tài khoản, kiểm tra mạng rồi thử lại."; });
+        showToast(msg);
+      }
+      if(typeof firebase === "undefined"){ saveLocalOnly("Chưa có mạng — đã tạo tài khoản tạm trên máy này, sẽ tự đồng bộ khi có mạng."); return; }
+      try{
+        accountDocRef().set(acc).then(function(){
+          cacheAccount(acc); rememberUsername(u);
+          unlockApp();
+          showToast("Đã tạo tài khoản, chào mừng!");
+        }).catch(function(){ saveLocalOnly("Không kết nối được cloud — đã tạo tài khoản tạm trên máy này, sẽ tự đồng bộ khi có mạng."); });
+      }catch(e){ saveLocalOnly("Không kết nối được cloud — đã tạo tài khoản tạm trên máy này, sẽ tự đồng bộ khi có mạng."); }
+    })['catch'](function(){ err.textContent = "Có lỗi xảy ra, thử lại."; });
   });
+
+  function trySyncPendingAccount(){
+    var cached = cachedAccount();
+    if(!cached || !cached.pendingSync) return;
+    if(typeof firebase === "undefined") return;
+    try{
+      accountDocRef().get().then(function(doc){
+        if(!doc.exists){
+          var toSave = { username:cached.username, passHash:cached.passHash, question:cached.question, ansHash:cached.ansHash, updatedAt: Date.now() };
+          accountDocRef().set(toSave).then(function(){
+            toSave.pendingSync = false; cacheAccount(toSave);
+          })['catch'](function(){});
+        } else {
+          var kept = {}; for(var k in cached) kept[k]=cached[k];
+          kept.pendingSync = false; cacheAccount(kept);
+        }
+      })['catch'](function(){});
+    }catch(e){}
+  }
 
   $("authLoginBtn").addEventListener("click", function(){
     var u = $("authLoginUser").value.trim();
