@@ -2753,7 +2753,7 @@ var qrcode = function() {
     SERVICES = JSON.parse(localStorage.getItem(MKEY) || "null");
     if(!Array.isArray(SERVICES) || !SERVICES.length) throw 0;
   }catch(e){ SERVICES = JSON.parse(JSON.stringify(DEFAULT_SERVICES)); }
-  function persistServices(){ localStorage.setItem(MKEY, JSON.stringify(SERVICES)); }
+  function persistServices(){ localStorage.setItem(MKEY, JSON.stringify(SERVICES)); cloudPushServicesIfReady(); }
   function findService(id){ for(var i=0;i<SERVICES.length;i++) if(SERVICES[i].id===id) return SERVICES[i]; return null; }
 
   function renderServiceSelect(){
@@ -2903,7 +2903,7 @@ var qrcode = function() {
 
   // ---------- Đồng bộ lịch sử đơn qua Firebase (nhiều máy cùng cập nhật) ----------
   var CLOUD_SHOP_ID = "0d427e6206cf4caaa347f6853041b03d";
-  var cloudCol = null, cloudReady = false;
+  var cloudCol = null, cloudExpCol = null, cloudSvcRef = null, cloudCatRef = null, cloudReady = false;
   function initCloudSync(){
     try{
       if(typeof firebase === "undefined") return;
@@ -2949,10 +2949,96 @@ var qrcode = function() {
           }
         }catch(e){}
       });
+
+      cloudExpCol = db.collection("shops").doc(CLOUD_SHOP_ID).collection("expenses");
+
+      // Hoãn phần dưới tới sau khi toàn bộ script đã chạy xong (Promise.resolve().then chỉ chạy ở
+      // microtask kế tiếp), để chắc chắn các biến của mục Chi phí (EXPKEY/EXPCATS...) đã được khởi tạo
+      // giá trị thật — nếu gọi ngay trong hàm này (đồng bộ) thì các biến đó có thể vẫn còn là undefined
+      // vì phần khai báo của chúng nằm phía sau trong file.
+      Promise.resolve().then(function(){
+        try{
+          if(!localStorage.getItem("giatsay-cloud-exp-migrated")){
+            try{
+              var localExp = loadExp();
+              localExp.forEach(function(o){ cloudExpCol.doc(o.id).set(o, {merge:true}); });
+            }catch(e){}
+            localStorage.setItem("giatsay-cloud-exp-migrated","1");
+          }
+          cloudExpCol.onSnapshot(function(snap){
+            try{
+              var all = loadExp(), byId = {};
+              all.forEach(function(o){ byId[o.id]=o; });
+              var changed = false;
+              snap.docChanges().forEach(function(ch){
+                var d = ch.doc.data();
+                if(ch.type === "removed"){
+                  if(byId[d.id]){ delete byId[d.id]; changed = true; }
+                } else {
+                  if(!byId[d.id] || JSON.stringify(byId[d.id]) !== JSON.stringify(d)){ byId[d.id] = d; changed = true; }
+                }
+              });
+              if(changed){
+                var merged = Object.keys(byId).map(function(k){ return byId[k]; });
+                merged.sort(function(x,y){ return x.time - y.time; });
+                saveExp(merged); renderExpList();
+              }
+            }catch(e){}
+          });
+        }catch(e){}
+
+        try{
+          cloudSvcRef = db.collection("shops").doc(CLOUD_SHOP_ID).collection("meta").doc("services");
+          cloudSvcRef.get().then(function(doc){
+            if(doc.exists && Array.isArray(doc.data().list) && doc.data().list.length){
+              SERVICES = doc.data().list; localStorage.setItem(MKEY, JSON.stringify(SERVICES));
+              renderServiceSelect(); if(EDIT_MODE) renderServiceEdit();
+            } else {
+              cloudSvcRef.set({ list: SERVICES, updatedAt: Date.now() });
+            }
+          })['catch'](function(){});
+          cloudSvcRef.onSnapshot(function(doc){
+            try{
+              if(!doc.exists) return;
+              var remote = doc.data().list;
+              if(Array.isArray(remote) && JSON.stringify(remote) !== JSON.stringify(SERVICES)){
+                SERVICES = remote; localStorage.setItem(MKEY, JSON.stringify(SERVICES));
+                renderServiceSelect(); if(EDIT_MODE) renderServiceEdit();
+              }
+            }catch(e){}
+          });
+        }catch(e){}
+
+        try{
+          cloudCatRef = db.collection("shops").doc(CLOUD_SHOP_ID).collection("meta").doc("expenseCats");
+          cloudCatRef.get().then(function(doc){
+            if(doc.exists && Array.isArray(doc.data().list) && doc.data().list.length){
+              EXPCATS = doc.data().list; localStorage.setItem(EKEY, JSON.stringify(EXPCATS));
+              renderExpCatSelect(); if(EXPCAT_EDIT_MODE) renderExpCatEdit();
+            } else {
+              cloudCatRef.set({ list: EXPCATS, updatedAt: Date.now() });
+            }
+          })['catch'](function(){});
+          cloudCatRef.onSnapshot(function(doc){
+            try{
+              if(!doc.exists) return;
+              var remote = doc.data().list;
+              if(Array.isArray(remote) && JSON.stringify(remote) !== JSON.stringify(EXPCATS)){
+                EXPCATS = remote; localStorage.setItem(EKEY, JSON.stringify(EXPCATS));
+                renderExpCatSelect(); if(EXPCAT_EDIT_MODE) renderExpCatEdit();
+              }
+            }catch(e){}
+          });
+        }catch(e){}
+      });
     }catch(e){ cloudReady = false; }
   }
   function cloudPushOrder(order){ try{ if(cloudReady && cloudCol) cloudCol.doc(order.id).set(order, {merge:true}); }catch(e){} }
   function cloudDeleteOrder(id){ try{ if(cloudReady && cloudCol) cloudCol.doc(id).delete(); }catch(e){} }
+  function cloudPushExpense(entry){ try{ if(cloudReady && cloudExpCol) cloudExpCol.doc(entry.id).set(entry, {merge:true}); }catch(e){} }
+  function cloudDeleteExpense(id){ try{ if(cloudReady && cloudExpCol) cloudExpCol.doc(id).delete(); }catch(e){} }
+  function cloudPushServicesIfReady(){ try{ if(cloudReady && cloudSvcRef) cloudSvcRef.set({ list: SERVICES, updatedAt: Date.now() }); }catch(e){} }
+  function cloudPushExpCatsIfReady(){ try{ if(cloudReady && cloudCatRef) cloudCatRef.set({ list: EXPCATS, updatedAt: Date.now() }); }catch(e){} }
   initCloudSync();
 
   // ---------- Đăng nhập (1 tài khoản dùng chung cho cả tiệm, đồng bộ qua Firebase) ----------
@@ -3241,7 +3327,7 @@ var qrcode = function() {
     EXPCATS = JSON.parse(localStorage.getItem(EKEY) || "null");
     if(!Array.isArray(EXPCATS) || !EXPCATS.length) throw 0;
   }catch(e){ EXPCATS = JSON.parse(JSON.stringify(DEFAULT_EXP_CATS)); }
-  function persistExpCats(){ localStorage.setItem(EKEY, JSON.stringify(EXPCATS)); }
+  function persistExpCats(){ localStorage.setItem(EKEY, JSON.stringify(EXPCATS)); cloudPushExpCatsIfReady(); }
   function findExpCat(id){ for(var i=0;i<EXPCATS.length;i++) if(EXPCATS[i].id===id) return EXPCATS[i]; return null; }
 
   function renderExpCatSelect(){
@@ -3311,6 +3397,7 @@ var qrcode = function() {
     var entry = { id: genId("ex"), time: baseDate.getTime(), catId: c.id, catName: c.name, amount: Math.round(amount), note: note };
     try{ var a = loadExp(); a.push(entry); saveExp(a); }
     catch(e){ showToast("Không lưu được khoản chi"); return; }
+    cloudPushExpense(entry);
     $("expAmountInput").value = ""; $("expNoteInput").value = "";
     renderExpList();
     showToast("Đã thêm khoản chi " + fmt(entry.amount));
@@ -3352,7 +3439,7 @@ var qrcode = function() {
   $("expList").addEventListener("click", function(e){
     var btn = e.target.closest("button[data-expid]"); if(!btn) return;
     if(btn.dataset.ok !== "1"){ btn.dataset.ok = "1"; btn.textContent = "Bấm lần nữa để xóa"; return; }
-    try{ saveExp(loadExp().filter(function(x){ return x.id !== btn.dataset.expid; })); renderExpList(); }
+    try{ saveExp(loadExp().filter(function(x){ return x.id !== btn.dataset.expid; })); renderExpList(); cloudDeleteExpense(btn.dataset.expid); }
     catch(err){ showToast("Không xóa được"); }
   });
 
